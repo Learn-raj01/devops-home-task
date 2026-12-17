@@ -92,11 +92,9 @@ docker compose up -d --no-recreate --scale app=3
 git add .gitignore app/ docs/architecture.md
 git commit -m "feat(compose-traefik): add Docker Compose setup and Traefik load balancer"
 
-
 ######2nd step of build compelted.
 
 ####### 3rd step of Build: Build Python autoscaler
-cd app
 mkdir autoscaler
 cd autoscaler
 touch requirements.txt
@@ -110,13 +108,27 @@ add user : root to docker-compose.yml file (if required)
 fix root user permissions in docker-compose.yml file if required.
 docker compose logs --tail=15 autoscaler
 
-
 ###### Test self-healing right now without needing Prometheus yet:
 Pick one running app container (docker ps) and kill it (docker kill <container_name>).
 docker kill devops_home_task-app-1
 docker ps
 
 Watch docker compose logs --tail=15 autoscaler and docker ps—within one poll cycle (5s), it should log action: "self_heal" and bring replica count back to 2
+
+########################## verify endpoints and headers
+curl -i -H "X-Request-Id: test-req-123" http://localhost:80/health
+curl -s "http://localhost:80/work?ms=100"
+curl -i http://localhost:80/error
+curl -s http://localhost:80/metrics | grep -E "app_http_|app_build_info"
+
+#### Commit to Git
+# Commit 3: Docker Compose setup and Traefik load balancer
+
+git add .gitignore app/ docs/architecture.md
+git commit -m "feat(autoscaler): add Python Prometheus-driven autoscaler and self-healing"
+
+
+
 ######## 3rd step completed.
 
 ############# 4th step: build the Observability stack
