@@ -1,0 +1,19 @@
+# Go build & test artifacts
+app/app
+app/coverage.out
+
+# Python virtualenvs & cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment & local overrides (keep .env.example)
+.env
+*.local
+
+# Editor & OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
