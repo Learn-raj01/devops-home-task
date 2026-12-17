@@ -1,0 +1,93 @@
+services:
+  traefik:
+    image: traefik:v3.6.7
+    container_name: traefik
+    environment:
+      - DOCKER_API_VERSION=1.40
+    command:
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=platform_net"
+      - "--entrypoints.web.address=:80"
+      - "--ping=true"
+    ports:
+      - "80:80"       # Public web traffic entrypoint
+      - "8080:8080"   # Traefik Dashboard and API
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      platform_net:
+        aliases:
+          - traefik
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    image: ${APP_IMAGE:-devops-app:0.1.0}
+    environment:
+      PORT: "8080"
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      SHUTDOWN_TIMEOUT_SEC: "15"
+      MAX_WORK_MS: "2000"
+    deploy:
+      replicas: 2
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.app.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.app.entrypoints=web"
+      - "traefik.http.services.app.loadbalancer.server.port=8080"
+      - "traefik.http.services.app.loadbalancer.healthcheck.path=/health"
+      - "traefik.http.services.app.loadbalancer.healthcheck.interval=5s"
+      - "traefik.http.services.app.loadbalancer.healthcheck.timeout=2s"
+    networks:
+      - platform_net
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  autoscaler:
+    build:
+      context: ./autoscaler
+      dockerfile: Dockerfile
+    container_name: autoscaler
+    user : root
+    environment:
+      PROMETHEUS_URL: "http://prometheus:9090"
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-repo}
+      TARGET_SERVICE: "app"
+      DOCKER_NETWORK: "platform_net"
+      APP_IMAGE: ${APP_IMAGE:-devops-app:0.1.0}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      APP_PORT: "8080"
+      SHUTDOWN_TIMEOUT_SEC: "15"
+      MAX_WORK_MS: "2000"
+      MIN_REPLICAS: "2"
+      MAX_REPLICAS: "6"
+      POLL_INTERVAL_SEC: "5"
+      SCALE_OUT_WINDOWS: "2"
+      SCALE_IN_QUIET_WINDOWS: "6"
+      COOLDOWN_SEC: "20"
+      STOP_TIMEOUT_SEC: "20"
+      SCALING_METRIC: "cpu_ratio"
+      SCALE_OUT_THRESHOLD: "0.50"
+      SCALE_IN_THRESHOLD: "0.15"
+      AUTOSCALER_METRICS_PORT: "9100"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - platform_net
+    restart: unless-stopped
+
+networks:
+  platform_net:
+    name: platform_net
+    driver: bridge
