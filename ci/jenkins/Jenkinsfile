@@ -1,0 +1,101 @@
+pipeline {
+  agent any
+
+  parameters {
+    string(name: 'APP_VERSION', defaultValue: '0.2.0', description: 'Version tag to build and deploy')
+    string(name: 'PREVIOUS_VERSION', defaultValue: '0.1.0', description: 'Last known good version for rollback')
+    booleanParam(name: 'SIMULATE_BAD_VERSION', defaultValue: false, description: 'Inject broken startup/health check to verify rollback')
+    string(name: 'TRAEFIK_URL', defaultValue: 'http://traefik:8080', description: 'Load balancer base URL inside platform_net')
+  }
+
+  environment {
+    IMAGE_REPO = 'devops-app'
+    TRIVY_IMAGE = 'aquasec/trivy:0.77.0'
+    COMPOSE_PROJECT = 'platform'
+  }
+
+  stages {
+    stage('Checkout & Unit Tests') {
+      steps {
+        dir('app') {
+          sh 'go test -v ./...'
+        }
+      }
+    }
+
+    stage('Build Image') {
+      steps {
+        script {
+          def tag = "${env.IMAGE_REPO}:${params.APP_VERSION}"
+          def buildArgs = params.SIMULATE_BAD_VERSION ? '--build-arg SIMULATE_BAD_VERSION=true' : ''
+          sh """
+            docker build ${buildArgs} \
+              --build-arg APP_VERSION=${params.APP_VERSION} \
+              -t ${tag} ./app
+          """
+        }
+      }
+    }
+
+    stage('Trivy Security Scan') {
+      steps {
+        script {
+          def tag = "${env.IMAGE_REPO}:${params.APP_VERSION}"
+          sh """
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              ${env.TRIVY_IMAGE} image \
+              --severity HIGH,CRITICAL \
+              --exit-code 1 \
+              --ignore-unfixed \
+              ${tag}
+          """
+        }
+      }
+    }
+
+    stage('Rolling Deploy') {
+      steps {
+        script {
+          def newTag = "${env.IMAGE_REPO}:${params.APP_VERSION}"
+          sh """
+            APP_IMAGE=${newTag} APP_VERSION=${params.APP_VERSION} \
+              docker compose -p ${env.COMPOSE_PROJECT} up -d --no-deps --scale app=3 app
+            sleep 5
+            APP_IMAGE=${newTag} APP_VERSION=${params.APP_VERSION} \
+              docker compose -p ${env.COMPOSE_PROJECT} up -d --no-deps --scale app=2 app
+          """
+        }
+      }
+    }
+
+    stage('Verify & Auto-Rollback') {
+      steps {
+        script {
+          def healthy = false
+          for (int i = 0; i < 10; i++) {
+            def code = sh(
+              script: "curl -s -o /dev/null -w '%{http_code}' ${params.TRAEFIK_URL}/health || true",
+              returnStdout: true
+            ).trim()
+            if (code == '200') {
+              healthy = true
+              break
+            }
+            sleep 2
+          }
+
+          if (!healthy) {
+            def rollbackTag = "${env.IMAGE_REPO}:${params.PREVIOUS_VERSION}"
+            echo "Health verification failed for ${params.APP_VERSION}; rolling back to ${rollbackTag}"
+            sh """
+              APP_IMAGE=${rollbackTag} APP_VERSION=${params.PREVIOUS_VERSION} \
+                docker compose -p ${env.COMPOSE_PROJECT} up -d --no-deps --force-recreate app
+            """
+            error("Deployment failed health check; rolled back to ${params.PREVIOUS_VERSION}")
+          }
+        }
+      }
+    }
+  }
+}

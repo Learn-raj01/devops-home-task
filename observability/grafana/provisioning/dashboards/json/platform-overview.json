@@ -1,0 +1,123 @@
+{
+  "title": "Self-Scaling App Platform",
+  "uid": "platform-overview",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Request Rate (req/s)",
+      "gridPos": {"h": 7, "w": 6, "x": 0, "y": 0},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum(rate(app_http_requests_total{path!=\"/metrics\"}[1m]))",
+          "legendFormat": "req/s"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Error Rate (% 5xx)",
+      "gridPos": {"h": 7, "w": 6, "x": 6, "y": 0},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "100 * sum(rate(app_http_errors_total[1m])) / clamp_min(sum(rate(app_http_requests_total{path!=\"/metrics\"}[1m])), 0.001)",
+          "legendFormat": "5xx %"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Latency p95 & p99 (seconds)",
+      "gridPos": {"h": 7, "w": 6, "x": 12, "y": 0},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "histogram_quantile(0.95, sum(rate(app_http_request_duration_seconds_bucket{path!=\"/metrics\"}[1m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "histogram_quantile(0.99, sum(rate(app_http_request_duration_seconds_bucket{path!=\"/metrics\"}[1m])) by (le))",
+          "legendFormat": "p99"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Desired vs Running Replicas",
+      "gridPos": {"h": 7, "w": 6, "x": 18, "y": 0},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "autoscaler_desired_replicas",
+          "legendFormat": "desired"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "autoscaler_running_replicas",
+          "legendFormat": "running"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "CPU Cores per App Replica",
+      "gridPos": {"h": 7, "w": 12, "x": 0, "y": 7},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service=\"app\"}[1m]))",
+          "legendFormat": "{{name}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "SLO: Success Rate (Target >= 99%)",
+      "gridPos": {"h": 7, "w": 6, "x": 12, "y": 7},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "100 * (1 - (sum(rate(app_http_errors_total[5m])) / clamp_min(sum(rate(app_http_requests_total{path!=\"/metrics\"}[5m])), 0.001)))",
+          "legendFormat": "success %"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "SLO: p95 Latency < 300ms (Target >= 95%)",
+      "gridPos": {"h": 7, "w": 6, "x": 18, "y": 7},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "expr": "100 * (sum(rate(app_http_request_duration_seconds_bucket{path!=\"/metrics\",le=\"0.3\"}[5m])) / clamp_min(sum(rate(app_http_request_duration_seconds_count{path!=\"/metrics\"}[5m])), 0.001))",
+          "legendFormat": "<300ms %"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "logs",
+      "title": "App Logs (JSON: request_id, version, status)",
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 14},
+      "targets": [
+        {
+          "datasource": {"type": "loki", "uid": "loki"},
+          "expr": "{service=\"app\"} | json"
+        }
+      ]
+    }
+  ]
+}

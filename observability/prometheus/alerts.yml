@@ -1,0 +1,51 @@
+groups:
+  - name: platform_alerts
+    rules:
+      - alert: High5xxErrorRate
+        expr: |
+          (
+            sum(rate(app_http_errors_total[1m]))
+            /
+            clamp_min(sum(rate(app_http_requests_total[1m])), 0.001)
+          ) > 0.05
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 5xx error rate is above 5%"
+          meaning: "Application instances are returning elevated 5xx responses, either from a bad release or a broken dependency."
+          first_action: "Check recent deploys/rollbacks, inspect error logs in Loki for status >= 500, and roll back if a new version caused the spike."
+
+      - alert: HighRequestLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(app_http_request_duration_seconds_bucket{path!="/metrics"}[1m])) by (le)
+          ) > 0.30
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 request latency is above 300ms"
+          meaning: "Requests are taking longer than the 300ms latency target, risking SLO breach or CPU saturation."
+          first_action: "Check per-replica CPU and replica count in Grafana, inspect slow /work requests in Loki, and verify autoscaler scaling behavior."
+
+      - alert: ReplicasAtMaximum
+        expr: autoscaler_desired_replicas >= 6
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "App replicas have reached the maximum of 6"
+          meaning: "The autoscaler has scaled up to the cap and cannot add more capacity under current load."
+          first_action: "Check incoming traffic rate and per-replica CPU in Grafana to see if load is sustained or if max replicas / thresholds need review."
+
+      - alert: NoHealthyAppReplicas
+        expr: sum(up{job="app"}) == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "No app targets are up/healthy in Prometheus"
+          meaning: "Zero application replicas are reachable/healthy, meaning client traffic will fail or be dropped."
+          first_action: "Check app and autoscaler container logs, verify healthchecks, and confirm self-healing is bringing replicas back up."
