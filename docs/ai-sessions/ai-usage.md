@@ -1,4 +1,6 @@
-tools used:
-what for:
-one thing the AI got wrong that you caught:
-what you verified by hand
+## AI Usage Summary
+
+* **Tools used:** Gemini
+* **Scope:** Sample API service, load balancer, Jenkins, Make scripts, and related setup
+* **AI errors caught:** Multiple issues, including port conflicts and version compatibility mismatches
+* **Manual verification:** Reviewed most of the output at a high level
